@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>Pong Game - Phaser.js</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <style>
+    body { background: #111; margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; }
+    canvas { display: block; margin: auto; }
+  </style>
+</head>
+<body>
+  <script>
+    const GAME_WIDTH = 800;
+    const GAME_HEIGHT = 600;
+    const PADDLE_WIDTH = 16, PADDLE_HEIGHT = 100, BALL_SIZE = 16;
+    const PLAYER_SPEED = 400;
+    // const AI_SPEED = 250;
+    const AI_SPEED = 1000;
+    const WIN_SCORE = 5;
+
+    let playerScore = 0, aiScore = 0;
+
+    class PongScene extends Phaser.Scene {
+      constructor() {
+        super('PongScene');
+        this.isGameOver = false;
+      }
+
+      preload() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        graphics.fillStyle(0xffffff);
+        graphics.fillRect(0, 0, BALL_SIZE, BALL_SIZE);
+        graphics.generateTexture('ball', BALL_SIZE, BALL_SIZE);
+        graphics.destroy();
+      }
+
+      create() {
+        playerScore = 0;
+        aiScore = 0;
+        this.isGameOver = false;
+
+        this.cameras.main.setBackgroundColor('#222');
+
+        // 中央の点線
+        for (let y = 0; y < GAME_HEIGHT; y += 30) {
+          this.add.rectangle(GAME_WIDTH / 2, y + 10, 4, 20, 0xffffff, 0.2);
+        }
+
+        // スコア表示
+        this.playerText = this.add.text(GAME_WIDTH * 0.25, 30, '0', { 
+          fontSize: '48px', color: '#fff', fontFamily: 'monospace' 
+        }).setOrigin(0.5);
+        this.aiText = this.add.text(GAME_WIDTH * 0.75, 30, '0', { 
+          fontSize: '48px', color: '#fff', fontFamily: 'monospace' 
+        }).setOrigin(0.5);
+
+        // プレイヤーパドル
+        this.player = this.add.rectangle(30, GAME_HEIGHT / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xffffff);
+        this.physics.add.existing(this.player, false);
+        this.player.body.immovable = true;
+        this.player.body.allowGravity = false;
+
+        // AIパドル
+        this.ai = this.add.rectangle(GAME_WIDTH - 30, GAME_HEIGHT / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xffffff);
+        this.physics.add.existing(this.ai, false);
+        this.ai.body.immovable = true;
+        this.ai.body.allowGravity = false;
+
+        // ボール
+        this.ball = this.physics.add.image(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'ball');
+        this.ball.setBounce(1, 1);
+        this.ball.setCollideWorldBounds(true);
+        
+        // ★修正: ワールド境界の衝突設定（左, 右, 上, 下）
+        // 左右は衝突しない、上下のみ衝突する
+        this.physics.world.setBoundsCollision(false, false, true, true);
+
+        // パドルとの衝突設定
+        this.physics.add.collider(this.ball, this.player, this.hitPaddle, null, this);
+        this.physics.add.collider(this.ball, this.ai, this.hitPaddle, null, this);
+
+        // キーボード入力
+        this.cursors = this.input.keyboard.createCursorKeys();
+
+        // ボール初期化
+        this.resetBall(-1);
+      }
+
+      hitPaddle(ball, paddle) {
+        let diff = ball.y - paddle.y;
+        ball.setVelocityY(diff * 6);
+        
+        let vx = ball.body.velocity.x;
+        let newVx = vx * 1.05;
+        if (Math.abs(newVx) > 600) newVx = 600 * Math.sign(newVx);
+        ball.setVelocityX(newVx);
+      }
+
+      resetBall(dir) {
+        if (dir === undefined) {
+          dir = Phaser.Math.Between(0, 1) === 0 ? -1 : 1;
+        }
+        this.ball.setPosition(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+        this.ball.setVelocity(0, 0);
+        
+        this.time.delayedCall(500, () => {
+          if (this.isGameOver) return;
+          let angle = Phaser.Math.Between(-45, 45);
+          let rad = Phaser.Math.DegToRad(angle);
+          let speed = 320;
+          let vx = Math.cos(rad) * speed * dir;
+          let vy = Math.sin(rad) * speed;
+          this.ball.setVelocity(vx, vy);
+        });
+      }
+
+      score(scorer) {
+        if (this.isGameOver) return;
+
+        if (scorer === 'ai') {
+          aiScore++;
+          this.aiText.setText(aiScore);
+        } else {
+          playerScore++;
+          this.playerText.setText(playerScore);
+        }
+
+        if (playerScore >= WIN_SCORE) {
+          this.endGame('You Win!');
+        } else if (aiScore >= WIN_SCORE) {
+          this.endGame('AI Wins!');
+        } else {
+          this.resetBall(scorer === 'ai' ? 1 : -1);
+        }
+      }
+
+      endGame(message) {
+        this.isGameOver = true;
+        this.ball.setVelocity(0, 0);
+        this.ball.setVisible(false);
+
+        this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 400, 200, 0x000000, 0.8);
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 30, message, {
+          fontSize: '48px', color: '#fff', fontFamily: 'monospace'
+        }).setOrigin(0.5);
+        
+        const restartText = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 40, 'Press SPACE to Restart', {
+          fontSize: '24px', color: '#aaa', fontFamily: 'monospace'
+        }).setOrigin(0.5);
+
+        this.tweens.add({
+          targets: restartText,
+          alpha: 0.3,
+          duration: 500,
+          yoyo: true,
+          repeat: -1
+        });
+
+        this.input.keyboard.once('keydown-SPACE', () => {
+          this.scene.restart();
+        });
+      }
+
+      update() {
+        if (this.isGameOver) return;
+
+        // プレイヤー操作
+        if (this.cursors.up.isDown) {
+          this.player.body.setVelocityY(-PLAYER_SPEED);
+        } else if (this.cursors.down.isDown) {
+          this.player.body.setVelocityY(PLAYER_SPEED);
+        } else {
+          this.player.body.setVelocityY(0);
+        }
+
+        this.player.y = Phaser.Math.Clamp(
+          this.player.y, 
+          PADDLE_HEIGHT / 2, 
+          GAME_HEIGHT - PADDLE_HEIGHT / 2
+        );
+
+        // AI操作
+        if (this.ai.y < this.ball.y - 10) {
+          this.ai.body.setVelocityY(AI_SPEED);
+        } else if (this.ai.y > this.ball.y + 10) {
+          this.ai.body.setVelocityY(-AI_SPEED);
+        } else {
+          this.ai.body.setVelocityY(0);
+        }
+
+        this.ai.y = Phaser.Math.Clamp(
+          this.ai.y, 
+          PADDLE_HEIGHT / 2, 
+          GAME_HEIGHT - PADDLE_HEIGHT / 2
+        );
+
+        // 得点判定
+        if (this.ball.x < -BALL_SIZE) {
+          this.score('ai');
+        } else if (this.ball.x > GAME_WIDTH + BALL_SIZE) {
+          this.score('player');
+        }
+      }
+    }
+
+    const config = {
+      type: Phaser.AUTO,
+      width: GAME_WIDTH,
+      height: GAME_HEIGHT,
+      physics: { 
+        default: 'arcade', 
+        arcade: { debug: false } 
+      },
+      scene: PongScene,
+      backgroundColor: "#222"
+    };
+
+    new Phaser.Game(config);
+  </script>
+</body>
+</html>
